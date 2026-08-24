@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Piyasa Simülatörü - Ekonomi Oyunu</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 0; }
+    body { background-color: var(--bg); color: var(--text); padding: 20px 12px; min-height: 100vh; }
+    .container { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Header & Stats */
+    .header { background: var(--card); padding: 20px; border-radius: 16px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .stats { display: flex; gap: 20px; font-size: 16px; font-weight: bold; }
+    .stat-val { color: var(--success); }
+    .day-badge { background: #334155; padding: 6px 14px; border-radius: 20px; font-size: 14px; color: var(--warning); }
+    .btn-next { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 10px; font-weight: bold; cursor: pointer; transition: 0.2s; font-size: 15px; }
+    .btn-next:hover { opacity: 0.9; transform: scale(1.02); }
+
+    /* News Box */
+    .news-box { background: rgba(59, 130, 246, 0.1); border: 1px solid var(--primary); border-radius: 12px; padding: 12px 16px; font-size: 14px; color: #93c5fd; }
+
+    /* Grids */
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+    .panel-title { font-size: 16px; font-weight: 700; margin-bottom: 14px; color: #cbd5e1; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Item Card */
+    .item-card { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .item-header { display: flex; justify-content: space-between; font-weight: bold; font-size: 14px; }
+    .item-desc { font-size: 12px; color: var(--muted); }
+    .price-up { color: var(--success); }
+    .price-down { color: var(--danger); }
+    .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn-trade { border: none; padding: 8px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; color: white; }
+    .btn-buy { background: var(--success); }
+    .btn-sell { background: var(--danger); }
+    .btn-buy-fac { background: var(--warning); color: #000; width: 100%; }
+    .btn-trade:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .reset-link { color: var(--muted); text-align: center; font-size: 12px; cursor: pointer; margin-top: 10px; text-decoration: underline; }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1 style="font-size: 20px;">📈 Piyasa & Şirket Simülatörü</h1>
+        <div class="day-badge" id="dayDisplay">Gün 1</div>
+      </div>
+      <div class="stats">
+        <div>Kasa: <span class="stat-val" id="moneyDisplay">₺1,000</span></div>
+        <div>Varlık: <span style="color: #60a5fa;" id="netWorthDisplay">₺1,000</span></div>
+      </div>
+      <button class="btn-next" onclick="nextDay()">Sonraki Gün ➔</button>
+    </div>
+
+    <div class="news-box" id="newsBox">📰 Piyasa haberleri: İş dünyasına hoş geldiniz! Fiyatları takip edip doğru zamanda ticaret yapın.</div>
+
+    <div class="grid">
+      <!-- Emtia Borsası -->
+      <div class="panel">
+        <div class="panel-title">
+          <span>📊 Emtia Borsası</span>
+          <span style="font-size: 12px; color: var(--muted);">Al / Sat</span>
+        </div>
+        <div id="marketList"></div>
+      </div>
+
+      <!-- Üretim Tesisleri & Fabrikalar -->
+      <div class="panel">
+        <div class="panel-title">
+          <span>🏭 Üretim Tesisleri</span>
+          <span style="font-size: 12px; color: var(--muted);">Pasif Gelir</span>
+        </div>
+        <div id="facilityList"></div>
+      </div>
+    </div>
+
+    <div class="reset-link" onclick="resetGame()">Oyunu Sıfırla</div>
+  </div>
+
+  <script>
+    // Oyun Başlangıç Durumu
+    const defaultState = {
+      day: 1,
+      money: 1000,
+      inventory: { wheat: 0, steel: 0, chip: 0 },
+      facilities: { farm: 0, factory: 0, techLab: 0 }
+    };
+
+    let state = JSON.parse(localStorage.getItem('eco_game_save')) || defaultState;
+
+    const marketData = {
+      wheat: { name: "🌾 Buğday", base: 20, min: 10, max: 45, current: 20, change: 0 },
+      steel: { name: "🔩 Çelik", base: 100, min: 60, max: 200, current: 100, change: 0 },
+      chip: { name: "💾 Teknoloji Çipi", base: 500, min: 250, max: 1100, current: 500, change: 0 }
+    };
+
+    const facilitiesData = {
+      farm: { name: "🌱 Otomatik Sera", cost: 800, outputItem: "wheat", amount: 4, desc: "+4 Buğday/Gün" },
+      factory: { name: "🏭 Çelik Haddehanesi", cost: 3500, outputItem: "steel", amount: 2, desc: "+2 Çelik/Gün" },
+      techLab: { name: "🔬 Çip Ar-Ge Tesisi", cost: 12000, outputItem: "chip", amount: 1, desc: "+1 Çip/Gün" }
+    };
+
+    const newsList = [
+      { text: "Kuraklık baş gösterdi, tarım ürünlerinde kıtlık var!", item: "wheat", factor: 1.6 },
+      { text: "Büyük bir inşaat hamlesi başladı, çelik talebi patladı!", item: "steel", factor: 1.5 },
+      { text: "Yapay zeka patlaması! Çip fiyatları zirveye koşuyor.", item: "chip", factor: 1.7 },
+      { text: "Küresel lojistik krizi çözüldü, emtia fiyatları dengeleniyor.", factor: 1.0 },
+      { text: "Sektörde arz fazlası oluştu, çelik fiyatları dipte.", item: "steel", factor: 0.6 },
+      { text: "Hasat mevsimi oldukça verimli geçti!", item: "wheat", factor: 0.7 }
+    ];
+
+    function saveGame() {
+      localStorage.setItem('eco_game_save', JSON.stringify(state));
+    }
+
+    function calculateNetWorth() {
+      let total = state.money;
+      for (const [key, qty] of Object.entries(state.inventory)) {
+        total += qty * marketData[key].current;
+      }
+      return total;
+    }
+
+    function renderUI() {
+      document.getElementById('dayDisplay').innerText = `Gün ${state.day}`;
+      document.getElementById('moneyDisplay').innerText = `₺${state.money.toLocaleString('tr-TR')}`;
+      document.getElementById('netWorthDisplay').innerText = `₺${calculateNetWorth().toLocaleString('tr-TR')}`;
+
+      // Market Render
+      const marketList = document.getElementById('marketList');
+      marketList.innerHTML = '';
+      for (const [key, item] of Object.entries(marketData)) {
+        const owned = state.inventory[key] || 0;
+        const trendClass = item.change > 0 ? 'price-up' : (item.change < 0 ? 'price-down' : '');
+        const trendIcon = item.change > 0 ? '▲' : (item.change < 0 ? '▼' : '▬');
+
+        marketList.innerHTML += `
+          <div class="item-card">
+            <div class="item-header">
+              <span>${item.name}</span>
+              <span class="${trendClass}">${trendIcon} ₺${item.current}</span>
+            </div>
+            <div class="item-desc">Envanterinde: <b>${owned} adet</b></div>
+            <div class="btn-group">
+              <button class="btn-trade btn-buy" onclick="buyItem('${key}')" ${state.money < item.current ? 'disabled' : ''}>Satın Al</button>
+              <button class="btn-trade btn-sell" onclick="sellItem('${key}')" ${owned <= 0 ? 'disabled' : ''}>Sat</button>
+            </div>
+          </div>
+        `;
+      }
+
+      // Tesisler Render
+      const facilityList = document.getElementById('facilityList');
+      facilityList.innerHTML = '';
+      for (const [key, fac] of Object.entries(facilitiesData)) {
+        const count = state.facilities[key] || 0;
+        facilityList.innerHTML += `
+          <div class="item-card">
+            <div class="item-header">
+              <span>${fac.name}</span>
+              <span style="color: var(--warning);">₺${fac.cost.toLocaleString('tr-TR')}</span>
+            </div>
+            <div class="item-desc">${fac.desc} | Sahip olunan: <b>${count}</b></div>
+            <button class="btn-trade btn-buy-fac" onclick="buyFacility('${key}')" ${state.money < fac.cost ? 'disabled' : ''}>Tesis Kur</button>
+          </div>
+        `;
+      }
+    }
+
+    function buyItem(key) {
+      const price = marketData[key].current;
+      if (state.money >= price) {
+        state.money -= price;
+        state.inventory[key] = (state.inventory[key] || 0) + 1;
+        saveGame();
+        renderUI();
+      }
+    }
+
+    function sellItem(key) {
+      if ((state.inventory[key] || 0) > 0) {
+        state.money += marketData[key].current;
+        state.inventory[key] -= 1;
+        saveGame();
+        renderUI();
+      }
+    }
+
+    function buyFacility(key) {
+      const cost = facilitiesData[key].cost;
+      if (state.money >= cost) {
+        state.money -= cost;
+        state.facilities[key] = (state.facilities[key] || 0) + 1;
+        saveGame();
+        renderUI();
+      }
+    }
+
+    function nextDay() {
+      state.day += 1;
+
+      // Fabrika üretimlerini envantere ekle
+      for (const [key, fac] of Object.entries(facilitiesData)) {
+        const count = state.facilities[key] || 0;
+        if (count > 0) {
+          state.inventory[fac.outputItem] += count * fac.amount;
+        }
+      }
+
+      // Piyasa dalgalanmaları ve olaylar
+      let eventText = "Piyasada olağan bir gün geçti.";
+      let activeEvent = null;
+
+      if (Math.random() < 0.4) {
+        activeEvent = newsList[Math.floor(Math.random() * newsList.length)];
+        eventText = `📰 ${activeEvent.text}`;
+      }
+
+      for (const [key, item] of Object.entries(marketData)) {
+        let fluctuation = (Math.random() * 0.4) - 0.2; // %-20 ile %+20 arası
+        if (activeEvent && activeEvent.item === key) {
+          fluctuation = (activeEvent.factor - 1);
+        }
+        
+        const oldPrice = item.current;
+        let newPrice = Math.round(item.current * (1 + fluctuation));
+        newPrice = Math.max(item.min, Math.min(item.max, newPrice));
+        
+        item.change = newPrice - oldPrice;
+        item.current = newPrice;
+      }
+
+      document.getElementById('newsBox').innerText = eventText;
+      saveGame();
+      renderUI();
+    }
+
+    function resetGame() {
+      if (confirm("Tüm şirket verilerin sıfırlanacak. Emin misin?")) {
+        state = JSON.parse(JSON.stringify(defaultState));
+        saveGame();
+        renderUI();
+      }
+    }
+
+    renderUI();
+  </script>
+</body>
+</html>
